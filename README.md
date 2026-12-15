@@ -1,6 +1,6 @@
-SpaceInvaders
+Lisa Invaders
 =============
-This is a remake of the space invader phaser example, which you can find here:
+This is a remake of the invader phaser example, which you can find here:
 http://examples.phaser.io/
 
 This remake is made with require.js, which breaks up the code into modules.
