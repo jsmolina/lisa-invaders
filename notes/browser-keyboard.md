@@ -1,0 +1,3 @@
+The browser front end immediately queues release for an ordinary letter after its key-down and ignores host auto-repeat. The game therefore receives a tap for J/L instead of a held state. Pointer motion is continuous. The native GetKeys input path was separately verified with real down/hold/up sequences in LisaEm.
+
+The front end exempts letters with Alt/Meta held (chordModifierDown); Alt+J/L was tested by the user and did not work. Use the v4 arrow-key compatibility mapping instead. Correcting the site would mean retaining normal key-down until handleKeyUp, as it already does for arrow keys. This issue is separate from the renderer CPU cost.

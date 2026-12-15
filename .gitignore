@@ -1,0 +1,6 @@
+.DS_Store
+build/
+os-*.bin
+emulator.log
+preview/*-ram.bin
+preview/build.png

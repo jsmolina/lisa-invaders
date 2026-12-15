@@ -1,0 +1,19 @@
+$EXEC
+P{compile}NP/MAIN.TEXT
+{no listing}
+NP/MAIN.OBJ
+A{ssemble}NP/BRIDGE.TEXT
+{no listing}
+NP/BRIDGE.OBJ
+L{ink}NP/MAIN.OBJ
+NP/BRIDGE.OBJ
+IOSPASLIB.OBJ
+SYS1LIB.OBJ
+SYS2LIB.OBJ
+{end inputs}
+{no listing}
+NP/NP.OBJ
+R{un}Alert
+NP/ALERTS.TEXT
+~{T207~}
+$ENDEXEC

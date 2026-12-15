@@ -1,0 +1,14 @@
+$EXEC
+F{ilemgr}C{opy}NP/NP.OBJ
+~{T207~}Obj
+C{opy}NP/ENGINE.BIN
+~{T207~}ENGINE
+Q{uit}
+R{un}InstallTool
+Y
+
+207
+N
+N
+Space Invaders
+$ENDEXEC

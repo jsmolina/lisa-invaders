@@ -1,0 +1,46 @@
+1
+3
+2100
+?
+Wait
+Stop
+Note
+Caution
+Cancel
+OK
+
+1 note alert
+Space Invaders could not find a message. Number ^N.
+
+2 stop alert
+Space Invaders cannot read its tool disk.
+
+10 note alert
+Space Invaders^L^LAuthor: JORDI^Lforked from: phaserjs/examples - Space Invaders^L^LChoose Mouse or Keyboard on the title screen or Game menu.^LMouse: move and click to fire.^LKeyboard: J/L or Left/Right arrows move, Space fires.^LM selects Mouse. K selects Keyboard.^LP pauses. Use File/Print to put the game away.
+
+11 note alert
+Space Invaders could not load its game data.^L^LLisa OS error ^1 during ^2.
+
+0
+
+1
+File/Print
+Set Aside Everything
+Set Aside "Space Invaders"
+-
+Save & Put Away
+
+2
+Game
+Start
+Pause/P
+Mouse/M
+Keyboard/K
+
+3
+Help
+About / How to Play/H
+
+0
+
+0

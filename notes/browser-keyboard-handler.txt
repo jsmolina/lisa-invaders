@@ -1,0 +1,59 @@
+Read from https://experiments.frontierslab.ai/lisa-emulator/ui/screen.jsx
+
+  function handleKeyDown(event) {
+    if (!coreRef.current || state.kind !== 'ready') return;
+    if (event.code === 'CapsLock') {
+      if (!event.repeat) {
+        keyRef.current.capsLockActive = !keyRef.current.capsLockActive;
+        queueCops([keyRef.current.capsLockActive ? LISA_CAPS_LOCK_DOWN : LISA_CAPS_LOCK_UP]);
+      }
+      event.preventDefault();
+      return;
+    }
+
+    const code = LISA_KEY_CODES[event.code];
+    if (code === undefined) return;
+    event.preventDefault();
+    if (event.repeat) return;
+
+    const keys = keyRef.current;
+    if (LISA_COMMAND_MODIFIER_CODES.has(event.code)) {
+      keys.down.set(event.code, code);
+      return;
+    }
+    if (keys.down.has(event.code)) return;
+
+    if (!LISA_MODIFIER_CODES.has(event.code) && commandModifierDown(event)) {
+      queueCops([LISA_COMMAND_DOWN, code | 0x80, code & 0x7f, LISA_COMMAND_UP]);
+      keys.down.set(event.code, code);
+      keys.oneShot.add(event.code);
+      return;
+    }
+
+    queueCops([code | 0x80]);
+    if (!LISA_MODIFIER_CODES.has(event.code) && !chordModifierDown(event)) {
+      queueCops([code & 0x7f]);
+      keys.oneShot.add(event.code);
+    }
+    keys.down.set(event.code, code);
+  }
+
+  function handleKeyUp(event) {
+    const code = LISA_KEY_CODES[event.code];
+    if (code === undefined) return;
+    event.preventDefault();
+
+    const keys = keyRef.current;
+    if (LISA_COMMAND_MODIFIER_CODES.has(event.code)) {
+      keys.down.delete(event.code);
+      return;
+    }
+    if (keys.oneShot.has(event.code)) {
+      keys.oneShot.delete(event.code);
+      keys.down.delete(event.code);
+      return;
+    }
+    if (keys.down.has(event.code)) queueCops([code & 0x7f]);
+    keys.down.delete(event.code);
+  }
+

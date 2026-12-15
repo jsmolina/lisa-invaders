@@ -1,0 +1,303 @@
+program SpaceInvaders;
+uses (*$U UnitStd.obj *) UnitStd,
+     (*$U UnitHz.obj *) UnitHz,
+     (*$U Storage.obj *) Storage,
+     (*$U QuickDraw.obj *) QuickDraw,
+     (*$U Fontmgr.obj *) FontMgr,
+     (*$U SysCall.obj *) SysCall,
+     (*$U wm.events.obj *) Events,
+     (*$U wm.folders.obj *) Folders,
+     (*$U wm.menus.obj *) Menus,
+     (*$U AlertMgr.obj *) AlertMgr,
+     (*$U WMLstd.obj *) WMLstd,
+     (*$U WMlCrs.obj *) WMLCrs,
+     (*$U FilerComm.obj *) FilerComm;
+const
+ maxHeap=7000;
+ lastMenu=3; mFile=1; mGame=2; mHelp=3;
+ miAsideAll=1; miAside=2; miPutAway=4;
+ alertVerNum=1;
+type
+ LongPtr=^longint;
+ EngineHeader=record
+  magic,imageSize,memorySize,bssStart,entry,relocs,pad1,pad2:longint
+ end;
+ Packet=record
+  command,keys,pressed,pause:integer;
+  bitmap:longint;
+  count,cue,state,isPaused:integer;
+  rects:array[0..191] of Rect;
+  mouseX,mouseY:integer
+ end;
+ PtrCast=record case integer of
+  1:(ln:longint);2:(lp:LongPtr);3:(qp:QDPtr)
+ end;
+var
+ theEvent:EventRecord;
+ myWindow:WindowPtr;
+ toldToDie,initing,engReady:boolean;
+ myMenus:array[1..lastMenu] of MenuInfo;
+ allAlerts:TAlertFile;
+ myZone:array[0..maxHeap] of integer;
+ engineBase:longint;
+ segRef,engineLDSN:integer;
+ engineName:Pathname;
+ header:EngineHeader;
+ bridge:Packet;
+ srcBits:BitMap;
+ direction:integer;
+ lastTime:longint;
+ loadErr:integer;
+ loadStep:TParamAlert;
+ termErr:integer;
+procedure HandleFilerOp(var wantsOpen:boolean);
+var fx:FilerExt;err:integer;
+begin
+ wantsOpen:=false;GetAddParms(err,theEvent,fx);
+ case fx.theFlrOp of
+  fcNone:wantsOpen:=true;
+  fcResume:TellFiler(err,docClosd,internalError,theEvent.who);
+  fcClose,fcSuspend,fcShred:begin
+   myWindow:=nil;TellFiler(err,docClosd,allOK,theEvent.who)
+  end;
+  fcCopy,fcPut:TellFiler(err,docNotXfered,internalError,theEvent.who);
+  fcDfClose:TellFiler(err,dfClosed,allOK,theEvent.who);
+  fcTerminate:toldToDie:=true;
+  otherwise
+ end
+end;
+procedure NPCALL(entry:longint;var p:Packet);external;
+function OutOfHeapSpace(hz:THz;bytesNeeded:integer):integer;
+begin OutOfHeapSpace:=0 end;
+procedure AlertFailed;
+var err:integer;
+begin
+ if initing then begin TellFiler(err,initFailed,noMemory,nil);halt end
+end;
+procedure LastWishes(environPtr:p_env_blk;excepDataPtr:p_ex_data);
+begin ImDying;halt end;
+procedure PutUpMenus;
+var m:integer;
+begin
+ ClearMenuBar;
+ for m:=1 to lastMenu do InsertMenu(myMenus[m],0);
+ DrawMenuBar
+end;
+procedure LoadEngine(path:Pathname);
+var err,closeErr,refnum:integer;
+    got,offset,i,segBytes:longint;
+    c:PtrCast;dsName:Pathname;
+begin
+ engReady:=false;loadErr:=-1;loadStep:='open game data';
+ OPEN(err,path,refnum,[DRead]);loadErr:=err;
+ if err<>0 then exit(LoadEngine);
+ loadStep:='read header';
+ READ_DATA(err,refnum,ord4(@header),32,got,sequential,0);loadErr:=err;
+ if (err<>0) or (got<>32) then begin
+  CLOSE_OBJECT(closeErr,refnum);exit(LoadEngine)
+ end;
+ if (header.magic<>1313885233) or (header.imageSize<2) or
+    (header.imageSize>60000) or (header.memorySize>120000) or
+    (header.memorySize<header.imageSize) or (header.entry<>0) or
+    (header.relocs<0) or (header.relocs>5000) then begin
+  CLOSE_OBJECT(closeErr,refnum);exit(LoadEngine)
+ end;
+ segBytes:=header.memorySize+4;
+ dsName:=engineName;loadStep:='create working memory';
+ Kill_Object(closeErr,dsName);
+ Make_DataSeg(err,dsName,segBytes,segBytes,segRef,
+              engineBase,engineLDSN,ds_shared);loadErr:=err;
+ if err<>0 then begin CLOSE_OBJECT(closeErr,refnum);exit(LoadEngine) end;
+ c.ln:=engineBase;
+ for i:=0 to (segBytes div 4)-1 do begin c.lp^:=0;c.ln:=c.ln+4 end;
+ loadStep:='read game';
+ READ_DATA(err,refnum,engineBase,header.imageSize,got,sequential,0);loadErr:=err;
+ if (err<>0) or (got<>header.imageSize) then begin
+  CLOSE_OBJECT(closeErr,refnum);exit(LoadEngine)
+ end;
+ loadStep:='relocate game';
+ for i:=1 to header.relocs do begin
+  READ_DATA(err,refnum,ord4(@offset),4,got,sequential,0);loadErr:=err;
+  if (err<>0) or (got<>4) or (offset<0) or
+     (offset>header.imageSize-4) or odd(offset) then begin
+   CLOSE_OBJECT(closeErr,refnum);exit(LoadEngine)
+  end;
+  c.ln:=engineBase+offset;c.lp^:=c.lp^+engineBase
+ end;
+ CLOSE_OBJECT(closeErr,refnum);
+ bridge.command:=0;bridge.keys:=0;bridge.pressed:=0;bridge.pause:=0;
+ NPCALL(engineBase,bridge);
+ c.ln:=bridge.bitmap;srcBits.baseAddr:=c.qp;srcBits.rowBytes:=90;
+ SetRect(srcBits.bounds,0,0,720,364);
+ direction:=0;lastTime:=Time;engReady:=true
+end;
+procedure DrawGame(full:boolean);
+var sr,dr:Rect;i:integer;
+begin
+ if (myWindow=nil) or (not engReady) then exit(DrawGame);
+ SetPort(myWindow);ClipRect(myWindow^.portRect);
+ if full then begin
+  SetRect(sr,0,0,640,320);dr:=myWindow^.portRect;
+  dr.right:=dr.left+640;dr.bottom:=dr.top+320;
+  CopyBits(srcBits,myWindow^.portBits,sr,dr,srcCopy,nil)
+ end else for i:=0 to bridge.count-1 do begin
+  dr:=bridge.rects[i];sr:=dr;
+  
+  OffsetRect(dr,myWindow^.portRect.left,myWindow^.portRect.top);
+  CopyBits(srcBits,myWindow^.portBits,sr,dr,srcCopy,nil)
+ end
+end;
+procedure RunFrame(pressed,pauseCmd:integer);
+var now,gap:longint;steps:integer;pt:Point;held:KeySet;
+begin
+ if (myWindow=nil) or (not engReady) then exit(RunFrame);
+ now:=Time;gap:=now-lastTime;
+ if gap<0 then begin lastTime:=now;gap:=0 end;
+ if gap>16 then steps:=8 else steps:=gap div 2;
+ if (steps=0) and (pressed=0) and (pauseCmd=0) then exit(RunFrame);
+ { Keep unprocessed timer ticks; drawing does not reset simulation time. }
+ lastTime:=lastTime+ord4(steps)*2;
+ SetPort(myWindow);GetMouse(pt);
+ bridge.mouseX:=pt.h-myWindow^.portRect.left;
+ bridge.mouseY:=pt.v-myWindow^.portRect.top;
+ GetKeys(held);
+ bridge.command:=16+steps;bridge.keys:=0;
+ if (84 in held) or (40 in held) then bridge.keys:=bridge.keys+4;
+ if (89 in held) or (42 in held) then bridge.keys:=bridge.keys+8;
+ if 92 in held then bridge.keys:=bridge.keys+16;
+ if (pressed>0) and (pressed<16) then bridge.keys:=pressed;
+ bridge.pressed:=pressed;bridge.pause:=pauseCmd;
+ NPCALL(engineBase,bridge);DrawGame(false);
+ if bridge.cue<>0 then BeepAlert(1)
+end;
+procedure TogglePause;
+begin
+ if not engReady then exit(TogglePause);
+ RunFrame(0,1)
+end;
+procedure PlainKey(ch:char;isRepeat:boolean);
+var d:integer;
+begin
+ d:=0;
+ case ord(ch) of
+  28,74,106:d:=4;
+  29,76,108:d:=8;
+  13,32:if not isRepeat then RunFrame(16,0);
+  80,112:if not isRepeat then TogglePause;
+  77,109:if not isRepeat then RunFrame(64,0);
+  75,107:if not isRepeat then RunFrame(128,0);
+  otherwise
+ end;
+ if (d<>0) and (not isRepeat) then begin
+  direction:=d;RunFrame(d,0)
+ end
+end;
+procedure MenuCommand(menu,item:integer);
+var err:integer;
+begin
+ case menu of
+  mFile:case item of
+   miAsideAll:DoFilingCmd(cmdClosAll);
+   miAside:DoFilingCmd(cmdClose);
+   miPutAway:begin
+    TellFiler(err,docClosd,docPutBack,myWindow);myWindow:=nil
+   end;
+  end;
+  mGame:case item of
+   1:RunFrame(16,0);
+   2:TogglePause;
+   3:RunFrame(64,0);
+   4:RunFrame(128,0);
+  end;
+  mHelp:NoteAlert(allAlerts,10);
+ end
+end;
+procedure ProcessTheEvent;
+var menu,item:integer;wantsOpen:boolean;
+begin
+ case theEvent.what of
+  buttonDown:if theEvent.who=menuFolder then begin
+   MenuSelect(theEvent.where,menu,item);
+   if (menu<>0) and (item<>0) then MenuCommand(menu,item);
+   HiLiteMenu(0)
+  end
+  else if theEvent.who=myWindow then RunFrame(256,0);
+  keyDown:if theEvent.who=myWindow then begin
+   if theEvent.appleKey then begin
+    MenuKey(theEvent.ascii,menu,item);
+    if menu<>0 then begin
+     HiLiteMenu(menu);MenuCommand(menu,item);HiLiteMenu(0)
+    end
+   end else PlainKey(theEvent.ascii,theEvent.repeatKey)
+  end;
+  folderActivate:begin
+   TakeControl(theEvent,false,false);PutUpMenus;lastTime:=Time
+  end;
+  folderDeactivate:begin GiveControl(theEvent);lastTime:=Time end;
+  folderUpdate:begin
+   BeginUpdate(theEvent.who);
+   if theEvent.who=myWindow then DrawGame(true);
+   EndUpdate(theEvent.who)
+  end;
+  folderMoved:if theEvent.who=myWindow then DrawGame(true);
+  filerEvent:begin
+   HandleFilerOp(wantsOpen);
+   if wantsOpen then begin
+    myWindow:=theEvent.who;TakeWindow(myWindow);
+    FolderSize(myWindow,640,320,false);MoveFolder(myWindow,40,30);
+    SetPort(myWindow);ValidRect(myWindow^.portRect);
+    DrawGame(true);lastTime:=Time;
+    if activeFolder=myWindow then PutUpMenus
+   end
+  end;
+  otherwise
+ end
+end;
+procedure LoadNotice;
+var s,t:TParamAlert;n:longint;d:integer;digit:string[1];negative:boolean;
+begin
+ n:=loadErr;negative:=n<0;if negative then n:=-n;
+ s:='';
+ repeat d:=n mod 10;digit:='0';digit[1]:=chr(ord('0')+d);
+  s:=concat(digit,s);n:=n div 10 until n=0;
+ if negative then s:=concat('-',s);
+ t:=loadStep;ParamAlert(s,t,'');NoteAlert(allAlerts,11)
+end;
+procedure Initialize;
+var err,schedErr,cutAt:integer;pcInfo:procinfoRec;
+    excName:t_ex_name;myPrefix:TParamAlert;payload:Pathname;
+begin
+ initing:=true;toldToDie:=false;myWindow:=nil;engReady:=false;
+ excName:='SYS_TERMINATE';Declare_Excep_Hdl(err,excName,@LastWishes);
+ if err<>0 then begin TellFiler(err,initFailed,noMemory,nil);halt end;
+ InitHeap(@myZone[0],@myZone[maxHeap],@OutOfHeapSpace);
+ Sched_Class(schedErr,false);Info_Process(err,My_ID,pcInfo);
+ Sched_Class(schedErr,true);
+ cutAt:=pos('}',pcInfo.progpathname);
+ if cutAt=0 then begin TellFiler(err,initFailed,internalError,nil);halt end;
+ myPrefix:=copy(pcInfo.progpathname,1,cutAt);
+ InitMP(theHeap,myPrefix,@AlertFailed,alertVerNum,
+        @myMenus[mFile],allAlerts,err);
+ if err>0 then begin TellFiler(err,initFailed,noMemory,nil);halt end;
+ InitWmlCrs(err);
+ if err<>0 then begin TellFiler(err,initFailed,noDiskSpace,nil);halt end;
+ SetPort(deskPort);engineLDSN:=2;
+ engineName:=concat(myPrefix,'memory');payload:=concat(myPrefix,'ENGINE');
+ Sched_Class(schedErr,false);LoadEngine(payload);Sched_Class(schedErr,true);
+ if not engReady then begin LoadNotice;TellFiler(err,initFailed,internalError,nil);halt end;
+ SetPort(deskPort);initing:=false
+end;
+begin
+ InitGraf(@thePort);OpenWm;Initialize;
+ repeat
+  while not (ImActive or toldToDie) do begin
+   GetEvent(theEvent);ProcessTheEvent
+  end;
+  while ImActive and (not toldToDie) do begin
+   if EventAvail then begin GetEvent(theEvent);ProcessTheEvent end;
+   if ImActive and (Time-lastTime>=2) and (myWindow<>nil) then RunFrame(0,0);
+   LetOthersRun
+  end
+ until toldToDie;
+ termErr:=0
+end.

@@ -1,0 +1,12 @@
+; Pascal pushes entry first, then packet. Preserve its registers and jump table.
+.PROC NPCALL
+    MOVEM.L D0-D7/A0-A6,-(A7)
+    MOVE.L 68(A7),A0
+    MOVE.L 64(A7),-(A7)
+    JSR (A0)
+    ADDQ.L #4,A7
+    MOVEM.L (A7)+,D0-D7/A0-A6
+    MOVE.L (A7)+,A0
+    ADDQ.L #8,A7
+    JMP (A0)
+.END
