@@ -46,7 +46,7 @@ var
  bridge:Packet;
  srcBits:BitMap;
  direction:integer;
- lastTime:longint;
+ lastTime,holdUntil:longint;
  loadErr:integer;
  loadStep:TParamAlert;
  termErr:integer;
@@ -129,7 +129,7 @@ begin
  NPCALL(engineBase,bridge);
  c.ln:=bridge.bitmap;srcBits.baseAddr:=c.qp;srcBits.rowBytes:=90;
  SetRect(srcBits.bounds,0,0,720,364);
- direction:=0;lastTime:=Time;engReady:=true
+ direction:=0;holdUntil:=0;lastTime:=Time;engReady:=true
 end;
 procedure DrawGame(full:boolean);
 var sr,dr:Rect;i:integer;
@@ -165,6 +165,7 @@ begin
  if (84 in held) or (40 in held) then bridge.keys:=bridge.keys+4;
  if (89 in held) or (42 in held) then bridge.keys:=bridge.keys+8;
  if 92 in held then bridge.keys:=bridge.keys+16;
+ if (bridge.keys mod 16=0) and (now<holdUntil) then bridge.keys:=bridge.keys+direction;
  if (pressed>0) and (pressed<16) then bridge.keys:=pressed;
  bridge.pressed:=pressed;bridge.pause:=pauseCmd;
  NPCALL(engineBase,bridge);DrawGame(false);
@@ -188,8 +189,9 @@ begin
   75,107:if not isRepeat then RunFrame(128,0);
   otherwise
  end;
- if (d<>0) and (not isRepeat) then begin
-  direction:=d;RunFrame(d,0)
+ if d<>0 then begin
+  direction:=d;holdUntil:=Time+60;
+  if not isRepeat then RunFrame(d,0)
  end
 end;
 procedure MenuCommand(menu,item:integer);
