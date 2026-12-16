@@ -4,16 +4,24 @@ import argparse, contextlib, struct, shutil, sys
 from pathlib import Path
 from unittest.mock import patch
 
-p=argparse.ArgumentParser()
-p.add_argument('--filesystem-tools', type=Path, required=True)
-p.add_argument('--template', type=Path, required=True)
+p=argparse.ArgumentParser(description='Package the Lisa application into a public template disk')
+p.add_argument('--filesystem-tools', type=Path)
+p.add_argument('--template', type=Path)
 a=p.parse_args()
-sys.path.insert(0,str(a.filesystem_tools.resolve()))
+repo=Path(__file__).resolve().parents[1]
+work=Path(__import__('os').getenv('LISA_OS_WORK',repo.parent/'lisa-os-work')).resolve()
+filesystem=a.filesystem_tools or work/'filesystem'
+template=a.template or work/'minesweeper/los_minesweeper.dc42'
+if not filesystem.is_dir():
+    raise SystemExit(f'Missing Lisa filesystem tools: {filesystem}')
+if not template.is_file():
+    raise SystemExit(f'Missing LOS Minesweeper template disk: {template}')
+sys.path.insert(0,str(filesystem.resolve()))
 from LisaFileSystemToolPerFile import FileSystemWithPerFileCommands
 from LisaFileSystemTool import parse_catalog_database
 b=Path(__file__).resolve().parents[1]/'build'
 out=b/'space-invaders-los31.dc42'
-shutil.copyfile(a.template,out)
+shutil.copyfile(template,out)
 resources={'{T207}Obj':'NP.OBJ','{T207}ENGINE':'NP-ENGINE.BIN','{T207}PHRASE':'NP.PHRASE'}
 with (b/'package.log').open('w') as log, contextlib.redirect_stdout(log):
     fs=FileSystemWithPerFileCommands(str(out))

@@ -1,8 +1,13 @@
 from pathlib import Path
-import sys,contextlib,struct,zipfile
-r=Path(__file__).resolve().parents[1];work=r.parent/'lisa-os-work';sys.path.insert(0,str(work/'filesystem'))
+import sys, contextlib, struct, zipfile, os
+r=Path(__file__).resolve().parents[1]
+work=Path(os.getenv('LISA_OS_WORK',r.parent/'lisa-os-work')).resolve()
+base=work/'minesweeper/LOS_Compilation_Base.image.zip'
+if not base.is_file():
+    raise SystemExit(f'Missing Lisa compilation base image: {base}')
+sys.path.insert(0,str(work/'filesystem'))
 from LisaFileSystemToolPerFile import FileSystemWithPerFileCommands
-with zipfile.ZipFile(work/'minesweeper/LOS_Compilation_Base.image.zip') as z:data=z.read('LOS Compilation Base.image')
+with zipfile.ZipFile(base) as z:data=z.read('LOS Compilation Base.image')
 disk=r/'build/development.image';disk.write_bytes(data)
 with (r/'build/import.log').open('w') as log,contextlib.redirect_stdout(log):
  fs=FileSystemWithPerFileCommands(str(disk))

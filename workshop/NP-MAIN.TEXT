@@ -45,8 +45,7 @@ var
  header:EngineHeader;
  bridge:Packet;
  srcBits:BitMap;
- direction:integer;
- lastTime,holdUntil:longint;
+ lastTime:longint;
  loadErr:integer;
  loadStep:TParamAlert;
  termErr:integer;
@@ -129,7 +128,7 @@ begin
  NPCALL(engineBase,bridge);
  c.ln:=bridge.bitmap;srcBits.baseAddr:=c.qp;srcBits.rowBytes:=90;
  SetRect(srcBits.bounds,0,0,720,364);
- direction:=0;holdUntil:=0;lastTime:=Time;engReady:=true
+ lastTime:=Time;engReady:=true
 end;
 procedure DrawGame(full:boolean);
 var sr,dr:Rect;i:integer;
@@ -153,10 +152,12 @@ begin
  if (myWindow=nil) or (not engReady) then exit(RunFrame);
  now:=Time;gap:=now-lastTime;
  if gap<0 then begin lastTime:=now;gap:=0 end;
- if gap>16 then steps:=8 else steps:=gap div 2;
+ if gap>4 then begin
+  { Drop excess debt instead of replaying stale input in a visible burst. }
+  steps:=2;lastTime:=now
+ end else begin steps:=gap div 2;lastTime:=lastTime+ord4(steps)*2 end;
+ if (pressed=4) or (pressed=8) then begin steps:=1;lastTime:=now end;
  if (steps=0) and (pressed=0) and (pauseCmd=0) then exit(RunFrame);
- { Keep unprocessed timer ticks; drawing does not reset simulation time. }
- lastTime:=lastTime+ord4(steps)*2;
  SetPort(myWindow);GetMouse(pt);
  bridge.mouseX:=pt.h-myWindow^.portRect.left;
  bridge.mouseY:=pt.v-myWindow^.portRect.top;
@@ -165,8 +166,8 @@ begin
  if (84 in held) or (40 in held) then bridge.keys:=bridge.keys+4;
  if (89 in held) or (42 in held) then bridge.keys:=bridge.keys+8;
  if 92 in held then bridge.keys:=bridge.keys+16;
- if (bridge.keys mod 16=0) and (now<holdUntil) then bridge.keys:=bridge.keys+direction;
- if (pressed>0) and (pressed<16) then bridge.keys:=pressed;
+ if (pressed=4) or (pressed=8) then bridge.keys:=pressed+32
+ else if (pressed>0) and (pressed<16) then bridge.keys:=pressed;
  bridge.pressed:=pressed;bridge.pause:=pauseCmd;
  NPCALL(engineBase,bridge);DrawGame(false);
  if bridge.cue<>0 then BeepAlert(1)
@@ -189,10 +190,7 @@ begin
   75,107:if not isRepeat then RunFrame(128,0);
   otherwise
  end;
- if d<>0 then begin
-  direction:=d;holdUntil:=Time+60;
-  if not isRepeat then RunFrame(d,0)
- end
+ if (d<>0) and (not isRepeat) then RunFrame(d,0)
 end;
 procedure MenuCommand(menu,item:integer);
 var err:integer;

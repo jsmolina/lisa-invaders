@@ -21,7 +21,7 @@ static void visible_sprite(unsigned slot,unsigned art,int x,int y){
  unsigned pitch=mem[o+12],w=m68k_read_memory_16(o+8),h=m68k_read_memory_16(o+10);
  if(mem[o+13]!=1||m68k_read_memory_32(o)!=art||
     (int16_t)m68k_read_memory_16(o+4)!=x||(int16_t)m68k_read_memory_16(o+6)!=y){
-  fprintf(stderr,"missing/wrong gameplay sprite in slot %u\n",slot);exit(16);
+  fprintf(stderr,"missing/wrong gameplay sprite in slot %u: kind %u art %x x %d y %d expected art %x x %d y %d\n",slot,mem[o+13],m68k_read_memory_32(o),(int16_t)m68k_read_memory_16(o+4),(int16_t)m68k_read_memory_16(o+6),art,x,y);exit(16);
  }
  for(yy=0;yy<h;yy++)for(xx=0;xx<w;xx++)if(mem[art+yy*pitch+xx/8]&(128>>(xx&7))){
   if(mem[bitmap+(y+yy)*90+(x+xx)/8]&(128>>((x+xx)&7))){fprintf(stderr,"invisible sprite pixel in slot %u\n",slot);exit(17);}n++;
@@ -64,6 +64,10 @@ int main(int argc,char**argv){unsigned char file[131072];FILE*f;unsigned size,n,
  f=fopen("preview/title-ram.bin","wb");fwrite(mem,1,sizeof mem,f);fclose(f);
  call(16,0,16,0);if(m68k_read_memory_16(0x50010)!=0)return 13;
  call(17,0,0,0);
+ {
+  unsigned bitmap=m68k_read_memory_32(0x50008),x=47,y=26;
+  if(!(mem[bitmap+y*90+x/8]&(128>>(x&7)))){fprintf(stderr,"starless background pixel is not clear\n");return 19;}
+ }
  if(argc>5){unsigned ship_art=(unsigned)strtoul(argv[4],NULL,0)+0x20000,shot_art=(unsigned)strtoul(argv[5],NULL,0)+0x20000;
   visible_sprite(400,ship_art,307,278);
   call(17,0,128,0); /* Keyboard mode, not dependent on mouse target. */

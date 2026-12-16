@@ -11,15 +11,11 @@ typedef struct {
     uint8_t row_bytes, kind, tile_left, tile_top, tile_right, tile_bottom;
 } Object;
 static Object objects[512], previous[512];
+static unsigned active_objects[512];
 static unsigned draw_slot;
 static uint16_t dirty_tiles[40][80], dirty_generation;
 static uint8_t row_left[40], row_right[40];
 static int dirty_left, dirty_top, dirty_right, dirty_bottom;
-#define SCALE_COORD_MIN (-1024)
-#define SCALE_COORD_MAX 2048
-#define SCALE_COORD_COUNT (SCALE_COORD_MAX - SCALE_COORD_MIN + 1)
-static int16_t scaled_x[SCALE_COORD_COUNT], scaled_y[SCALE_COORD_COUNT];
-static uint8_t scale_tables_initialized;
 /* Add a sprite to the retained draw list at the current object slot. */
 static void sprite(const uint8_t* image, int width, int height, int row_bytes, int x, int y) {
     Object* object = &objects[draw_slot++];
@@ -43,9 +39,6 @@ static void rect(int left, int top, int right, int bottom) {
     object->row_bytes = 0;
     object->kind = 2;
 }
-
-/* Add a one-pixel rectangle to the draw list. */
-static void pixel(int x, int y) { rect(x, y, x + 1, y + 1); }
 
 /* Add uppercase 8x8 glyph sprites for a null-terminated string. */
 static void text(int x, int y, const char* string) {
@@ -134,7 +127,7 @@ static void damage(const Object* object) {
 /* Draw an object only where it intersects the current dirty tile region. */
 static __attribute__((noinline)) void draw(const Object* object) {
     int tile_left, tile_top, tile_right, tile_bottom;
-    int tile_x, tile_y, row_index, sprite_column, byte_offset, bit_shift;
+    int tile_x, tile_y, row_index, sprite_column, byte_offset, bit_shift, start_y, end_y;
     uint8_t pixel_mask, *bitmap_row;
     const uint8_t* image_row;
     if (!object->kind)
@@ -152,10 +145,12 @@ static __attribute__((noinline)) void draw(const Object* object) {
     return;
 needed:
     if (object->kind == 2) {
-        for (tile_y = object->y; tile_y < object->y + object->height; tile_y++) {
-            if (tile_y < 0 || tile_y >= 320)
-                continue;
-            bitmap_row = bitmap + tile_y * 90;
+        start_y = object->y < 0 ? 0 : object->y;
+        end_y = object->y + object->height;
+        if (end_y > 320)
+            end_y = 320;
+        bitmap_row = bitmap + start_y * 90;
+        for (tile_y = start_y; tile_y < end_y; tile_y++, bitmap_row += 90) {
             for (tile_x = tile_left; tile_x < tile_right; tile_x++) {
                 int tile_pixel_x = tile_x << 3;
                 int mask_left = object->x > tile_pixel_x ? object->x - tile_pixel_x : 0;
@@ -190,10 +185,13 @@ needed:
         return;
     }
 
-    for (tile_y = object->y; tile_y < object->y + object->height; tile_y++, image_row += object->row_bytes) {
-        if (tile_y < 0 || tile_y >= 320)
-            continue;
-        bitmap_row = bitmap + tile_y * 90;
+    start_y = object->y < 0 ? 0 : object->y;
+    end_y = object->y + object->height;
+    if (end_y > 320)
+        end_y = 320;
+    image_row += (start_y - object->y) * object->row_bytes;
+    bitmap_row = bitmap + start_y * 90;
+    for (tile_y = start_y; tile_y < end_y; tile_y++, image_row += object->row_bytes, bitmap_row += 90) {
         for (sprite_column = 0; sprite_column < object->row_bytes; sprite_column++) {
             pixel_mask = image_row[sprite_column];
             if (sprite_column == object->row_bytes - 1 && (object->width & 7))
@@ -214,43 +212,16 @@ static int fixed_to_pixel(int32_t coordinate) {
     return (int)(coordinate >> 8);
 }
 
-/* Precompute the game's-to-screen coordinate ratios once for common positions. */
-static void initialize_scale_tables(void) {
-    int coordinate;
-    if (scale_tables_initialized)
-        return;
-    for (coordinate = SCALE_COORD_MIN; coordinate <= SCALE_COORD_MAX; coordinate++) {
-        scaled_x[coordinate - SCALE_COORD_MIN] = coordinate * 4 / 5;
-        scaled_y[coordinate - SCALE_COORD_MIN] = coordinate * 8 / 15;
-    }
-    scale_tables_initialized = 1;
-}
-
-/* Scale a game-space x coordinate, preserving C's truncation for table misses. */
-static int scale_game_x(int coordinate) {
-    if (coordinate >= SCALE_COORD_MIN && coordinate <= SCALE_COORD_MAX)
-        return scaled_x[coordinate - SCALE_COORD_MIN];
-    return coordinate * 4 / 5;
-}
-
-/* Scale a game-space y coordinate, preserving C's truncation for table misses. */
-static int scale_game_y(int coordinate) {
-    if (coordinate >= SCALE_COORD_MIN && coordinate <= SCALE_COORD_MAX)
-        return scaled_y[coordinate - SCALE_COORD_MIN];
-    return coordinate * 8 / 15;
-}
-
 /* Rebuild changed objects, redraw damaged tiles, and return update rectangles. */
 static __attribute__((noinline)) void render(LosPacket* packet, int full_redraw) {
     int tile_x, tile_y, left, right;
-    unsigned object_index;
+    unsigned object_index, active_count = 0;
     LosRect* previous_rect = 0;
     static uint16_t old_state = 65535, old_score, old_high;
     static uint8_t old_wave, old_lives, old_aliens[55], old_bunkers[192];
     static unsigned fleet_cursor = 55;
     static unsigned fleet_column, fleet_row;
     static unsigned fleet_column_offset, fleet_row_offset;
-    initialize_scale_tables();
     int scene_changed = full_redraw || state != old_state;
     if (scene_changed)
         for (object_index = 0; object_index < 512; object_index++)
@@ -299,22 +270,6 @@ static __attribute__((noinline)) void render(LosPacket* packet, int full_redraw)
             text(552, 8, "WAVE");
             number(600, 8, wave);
         }
-        if (scene_changed) {
-            draw_slot = 64;
-            {
-                /* Each step is smaller than its range, so one subtraction wraps it. */
-                int star_x = 31, star_y = 0;
-                for (object_index = 0; object_index < 60; object_index++) {
-                    pixel(16 + star_x, 26 + star_y);
-                    star_x += 137;
-                    if (star_x >= 608)
-                        star_x -= 608;
-                    star_y += 71;
-                    if (star_y >= 268)
-                        star_y -= 268;
-                }
-            }
-        }
         if (scene_changed || fleet_cursor >= 55) {
             fleet_cursor = 0;
             fleet_column = 0;
@@ -325,7 +280,7 @@ static __attribute__((noinline)) void render(LosPacket* packet, int full_redraw)
         {
             unsigned updated_count = 0, scanned_count = 0;
             unsigned update_limit = scene_changed ? 55 : 5;
-            int fleet_pixel_x = scale_game_x(fleet_x);
+            int fleet_pixel_x = fleet_x;
             while (scanned_count++ < 55 && updated_count < update_limit) {
                 unsigned alien_row = fleet_row;
                 unsigned alien_column_offset = fleet_column_offset;
@@ -338,7 +293,7 @@ static __attribute__((noinline)) void render(LosPacket* packet, int full_redraw)
                         fleet_row = 0;
                         fleet_row_offset = 0;
                     } else
-                        fleet_row_offset += 38;
+                        fleet_row_offset += 20;
                 } else {
                     fleet_column_offset += 40;
                 }
@@ -351,13 +306,14 @@ static __attribute__((noinline)) void render(LosPacket* packet, int full_redraw)
                     const uint8_t* alien_art = alien_row == 0 ? art_squid : alien_row < 3 ? art_crab
                                                                         : art_saucer;
                     draw_slot = 128 + alien_index;
-                    sprite(alien_art + (march_frame * sprite_row_bytes << 4), sprite_width, 16, sprite_row_bytes, fleet_pixel_x + alien_column_offset - (sprite_width >> 1), scale_game_y(fleet_y + alien_row_offset) - 8);
+                    sprite(alien_art + (march_frame * sprite_row_bytes << 4), sprite_width, 16, sprite_row_bytes, fleet_pixel_x + alien_column_offset - (sprite_width >> 1), fleet_y + alien_row_offset - 8);
                     updated_count++;
                 }
             }
         }
         {
-            static const int centers[4] = { 148, 316, 484, 652 };
+            static const int bunker_lefts[4] = { 92, 227, 361, 496 };
+            static const int bunker_column_offsets[8] = { 0, 6, 12, 18, 24, 30, 36, 42 };
             unsigned bunker_index, bunker_row, bunker_column, bunker_offset = 0;
             for (bunker_index = 0; bunker_index < 4; bunker_index++)
                 for (bunker_row = 0; bunker_row < 6; bunker_row++)
@@ -368,11 +324,9 @@ static __attribute__((noinline)) void render(LosPacket* packet, int full_redraw)
                             if (!bunkers[bunker_index][bunker_row][bunker_column])
                                 continue;
                             draw_slot = 192 + bunker_offset;
-                            int left = scale_game_x(centers[bunker_index] - 32 + (bunker_column << 3));
-                            int right = scale_game_x(centers[bunker_index] - 24 + (bunker_column << 3));
-                            int top = scale_game_y(452 + (bunker_row << 3));
-                            int bottom = scale_game_y(460 + (bunker_row << 3));
-                            rect(left, top, right, bottom);
+                            int left = bunker_lefts[bunker_index] + bunker_column_offsets[bunker_column];
+                            int top = 241 + (bunker_row << 2);
+                            rect(left, top, left + 6, top + 4);
                         }
         }
         if (scene_changed) {
@@ -395,27 +349,27 @@ static __attribute__((noinline)) void render(LosPacket* packet, int full_redraw)
     if (state != TITLE) {
         draw_slot = 400;
         if (respawn_timer)
-            sprite(art_death, 30, 16, 4, scale_game_x(ship_x) - 15, 278);
+            sprite(art_death, 30, 16, 4, ship_x - 15, 278);
         else
-            sprite(art_ship, 26, 16, 4, scale_game_x(ship_x) - 13, 278);
+            sprite(art_ship, 26, 16, 4, ship_x - 13, 278);
         for (object_index = 0; object_index < 3; object_index++)
             if (player_bullets[object_index].live) {
                 draw_slot = 404 + object_index;
-                sprite(art_shot, 2, 12, 1, scale_game_x(fixed_to_pixel(player_bullets[object_index].x)) - 1, scale_game_y(fixed_to_pixel(player_bullets[object_index].y)) - 6);
+                sprite(art_shot, 2, 12, 1, fixed_to_pixel(player_bullets[object_index].x) - 1, fixed_to_pixel(player_bullets[object_index].y) - 6);
             }
         for (object_index = 0; object_index < 12; object_index++)
             if (enemy_bullets[object_index].live) {
                 draw_slot = 408 + object_index;
-                sprite(art_enemy_shot, 12, 14, 2, scale_game_x(fixed_to_pixel(enemy_bullets[object_index].x)) - 6, scale_game_y(fixed_to_pixel(enemy_bullets[object_index].y)) - 7);
+                sprite(art_enemy_shot, 12, 14, 2, fixed_to_pixel(enemy_bullets[object_index].x) - 6, fixed_to_pixel(enemy_bullets[object_index].y) - 7);
             }
         for (object_index = 0; object_index < 6; object_index++)
             if (explosions[object_index].age != 255) {
                 draw_slot = 424 + object_index;
-                sprite(art_explosion, 26, 16, 4, scale_game_x(explosions[object_index].x) - 13, scale_game_y(explosions[object_index].y) - 8);
+                sprite(art_explosion, 26, 16, 4, explosions[object_index].x - 13, explosions[object_index].y - 8);
             }
-        if (ufo_x >= -70 && ufo_x <= 870) {
+        if (ufo_x >= -56 && ufo_x <= 696) {
             draw_slot = 431;
-            sprite(art_ufo, 48, 21, 6, scale_game_x(ufo_x) - 24, 26);
+            sprite(art_ufo, 48, 21, 6, ufo_x - 24, 26);
         }
         if (paused) {
             draw_slot = 440;
@@ -463,25 +417,29 @@ static __attribute__((noinline)) void render(LosPacket* packet, int full_redraw)
             damage(previous_object);
             *previous_object = *current_object;
         }
+        if (current_object->kind)
+            active_objects[active_count++] = object_index;
     }
-    for (tile_y = dirty_top; tile_y < dirty_bottom; tile_y++) {
-        uint8_t* bitmap_line = bitmap + tile_y * 720;
-        for (tile_x = row_left[tile_y]; tile_x < row_right[tile_y]; tile_x++)
-            if (dirty_tiles[tile_y][tile_x] == dirty_generation) {
-                uint8_t* tile_row = bitmap_line + tile_x;
-                tile_row[0] = 255;
-                tile_row[90] = 255;
-                tile_row[180] = 255;
-                tile_row[270] = 255;
-                tile_row[360] = 255;
-                tile_row[450] = 255;
-                tile_row[540] = 255;
-                tile_row[630] = 255;
-            }
+    {
+        uint8_t* bitmap_line = bitmap + dirty_top * 720;
+        for (tile_y = dirty_top; tile_y < dirty_bottom; tile_y++, bitmap_line += 720) {
+            for (tile_x = row_left[tile_y]; tile_x < row_right[tile_y]; tile_x++)
+                if (dirty_tiles[tile_y][tile_x] == dirty_generation) {
+                    uint8_t* tile_row = bitmap_line + tile_x;
+                    tile_row[0] = 255;
+                    tile_row[90] = 255;
+                    tile_row[180] = 255;
+                    tile_row[270] = 255;
+                    tile_row[360] = 255;
+                    tile_row[450] = 255;
+                    tile_row[540] = 255;
+                    tile_row[630] = 255;
+                }
+        }
     }
-    for (object_index = 0; object_index < 512; object_index++) {
-        Object* object = &objects[object_index];
-        if (object->kind && object->tile_left < dirty_right && object->tile_right > dirty_left && object->tile_top < dirty_bottom && object->tile_bottom > dirty_top)
+    for (object_index = 0; object_index < active_count; object_index++) {
+        Object* object = &objects[active_objects[object_index]];
+        if (object->tile_left < dirty_right && object->tile_right > dirty_left && object->tile_top < dirty_bottom && object->tile_bottom > dirty_top)
             draw(object);
     }
     packet->count = 0;

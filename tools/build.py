@@ -1,8 +1,12 @@
 from pathlib import Path
-import subprocess,os,struct,json,re
-r=Path(__file__).resolve().parents[1];b=r/'build';cross=os.getenv('CROSS','/opt/toolchains/mars/m68k-elf/bin/m68k-elf-')
+import subprocess, os, struct, json, re, sys, shutil
+r=Path(__file__).resolve().parents[1]
+b=r/'build'
+b.mkdir(exist_ok=True)
+cross=os.getenv('CROSS','m68k-elf-')
+python=sys.executable
 def run(*a):return subprocess.check_output(a,text=True)
-run('/opt/homebrew/bin/python3',str(r/'tools/convert_assets.py'))
+run(python,str(r/'tools/convert_assets.py'))
 flags=['-m68000','-mshort','-O3','-ffreestanding','-fno-builtin','-fomit-frame-pointer','-Wall','-Wextra','-Wno-misleading-indentation','-I'+str(r/'lisa')]
 run(cross+'gcc',*flags,'-c',str(r/'lisa/engine.c'),'-o',str(b/'engine.o'))
 run(cross+'gcc',*flags,'-c',str(r/'lisa/game.c'),'-o',str(b/'game.o'))
