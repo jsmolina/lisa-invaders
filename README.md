@@ -7,3 +7,6 @@ I didn't use at all the original game, it's just a fork of a javascript phaser e
 
 
 Missing: proper sound. I can't get it to work properly without wasting whole CPU.
+
+# AI Disclosure
+Yep, I used GPT Astra for this port.
