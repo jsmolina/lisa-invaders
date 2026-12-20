@@ -1,6 +1,6 @@
 Lisa Invaders
 =============
-This is a 'demake' to Apple Lisa of the invader phaser example, which you can find here:
+This is a 'demake' to Lisa of the invader phaser example, which you can find here:
 http://examples.phaser.io/
 
 
