@@ -3,7 +3,7 @@
 Author: JORDI
 forked from: phaserjs/examples — Space Invaders
 
-Native C adaptation of the official Phaser Space Invaders example. Reference source and artwork are retained under reference/phaser-space-invaders/. The Phaser runtime is not used by the Lisa version. The original total-function checkout is retained as history.
+Native C adaptation of the official Phaser Invaders example. Reference source and artwork are retained under reference/phaser-space-invaders/. The Phaser runtime is not used by the Lisa version. The original total-function checkout is retained as history.
 
 ## Run
 
