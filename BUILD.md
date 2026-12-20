@@ -45,7 +45,7 @@ The Lisa host-program build uses these public upstream repositories:
 | --- | --- |
 | https://github.com/arcanebyte/lisaem | Lisa emulator and Musashi 68000 sources |
 | https://github.com/TorZidan/LisaFileSystemTool | DC42/filesystem access |
-| https://github.com/alexthecat123/los_minesweeper | Workshop base disk and packaged disk template |
+| https://github.com/alexthecat123/los_minesweeper | Great work, Workshop base disk and packaged disk template |
 
 The scripts expect a build support checkout with this layout:
 
